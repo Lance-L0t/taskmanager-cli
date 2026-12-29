@@ -19,6 +19,22 @@ struct Task {
   string updatedAt;
 };
 
+int getHighestValue(vector<Task> taskArr) {
+  if (!taskArr.empty()) {
+    cout << "Assigning Id.." << endl;
+    int highId = taskArr[0].id;
+    for (Task task : taskArr) {
+      if (task.id >= highId) {
+        highId = task.id + 1;
+      }
+    }
+    return highId;
+  }
+
+  cout << "Array is empty" << endl;
+  return 1;
+}
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Task, id, title, description, progress,
                                    createdAt, updatedAt);
 
@@ -67,13 +83,17 @@ int main(int argN, char *args[]) {
     newTask.createdAt = ctime(&timestamp);
     newTask.updatedAt = ctime(&timestamp);
 
+    int newId;
     if (jin.empty()) {
       cout << "No existing tasks...\n";
+      newId = 0;
     } else {
       cout << "Adding Task...\n";
       existingTasks = jin.get<vector<Task>>();
+
+      newId = getHighestValue(existingTasks);
     }
-    newTask.id = existingTasks.size();
+    newTask.id = newId;
 
     existingTasks.push_back(newTask);
 
@@ -199,6 +219,32 @@ int main(int argN, char *args[]) {
 
     json_file.close();
   } // End of options
+  else if (option == "delete" || option == "-d") {
+    string arg = args[2];
+    int id = stoi(arg);
+
+    vector<Task> newTasks;
+    vector<Task> tasks = jin.get<vector<Task>>();
+    for (Task task : tasks) {
+      if (task.id != id) {
+        newTasks.push_back(task);
+      }
+      cout << "[" << task.id << "]  |  [" << task.title << "]  |  ["
+           << task.progress << "]" << endl;
+    }
+    cout << "Are you sure(Y/n)" << endl;
+    char choice;
+    cin >> choice;
+    if (choice == 'y' || choice == 'Y') {
+      jin = newTasks;
+      ofstream json_file("tasks.json");
+      json_file << jin.dump(4);
+      cout << "Task deleted successfully!";
+      json_file.close();
+    } else {
+      cout << "Aboritng.." << endl;
+    }
+  }
 
   infile.close();
   return 0;
