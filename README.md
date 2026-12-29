@@ -4,7 +4,7 @@ This is a simple terminal task manager that enables you to track your daily task
 ## Requirements
 |Library|Usage|
 | -- | -- |
-|*nlohmann/json library* | Handles JSON file conversion to struct.|
+|**nlohmann/json** | Handles JSON file conversion to struct.|
 
 ### Usage
 
