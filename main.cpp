@@ -1,13 +1,17 @@
 
+#include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 using namespace std;
 
 struct Task {
@@ -35,6 +39,50 @@ int getHighestValue(vector<Task> taskArr) {
   return 1;
 }
 
+void updateJSON(json file, fs::path jfile) {
+  ofstream json_file(jfile);
+  json_file << file.dump(4);
+  json_file.close();
+}
+
+void printTask(Task task) {
+  istringstream parts(task.createdAt);
+  string a, b, c, d;
+  parts >> a >> b >> c >> d;
+  cout << endl;
+  cout << "[" << task.id << "]  |  [" << task.title << "]  |  ["
+       << task.progress << "]  |  [" << a << "-" << b << "-" << c << "-" << d
+       << "] " << endl;
+}
+
+bool listMode(string type, vector<Task> jsonData) {
+
+  try {
+    int isNumber = stoi(type);
+  } catch (const std::invalid_argument err) {
+    for (Task task : jsonData) {
+      if (task.progress == type) {
+        printTask(task);
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+fs::path getHomeDir() {
+#ifdef _WIN32
+  const char *home = std::getenv("USERPROFILE");
+#else
+  const char *home = std::getenv("HOME");
+#endif
+
+  if (home != nullptr) {
+    return fs::path(home);
+  }
+  return fs::path(); // Returns an empty path if not found
+}
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Task, id, title, description, progress,
                                    createdAt, updatedAt);
 
@@ -42,23 +90,43 @@ int main(int argN, char *args[]) {
   time_t timestamp;
   time(&timestamp);
 
+  fs::path dir = getHomeDir();
+  fs::path fileDir = dir / ".local" / "share" / "taskcli";
+  fs::path filePath = dir / ".local" / "share" / "taskcli" / "tasks.json";
+
+  if (!fs::exists(filePath)) {
+    cout << "File doesnt exist, creating..." << endl;
+    fs::create_directories(fileDir);
+  }
+  cout << "Target path: " << filePath << endl;
   if (argN == 1) {
     cout << "No argument passed!" << endl;
     return 1;
   }
 
-  ifstream infile("tasks.json");
+  ifstream infile(filePath);
 
   if (!infile.is_open()) {
-    ofstream newfile("tasks.json");
+    ofstream newfile(filePath);
     newfile.close();
     cout << "Creating new file....\n";
   };
   json jin;
 
-  if (json::accept(infile)) {
-    ifstream file("tasks.json");
-    jin = json::parse(file);
+  bool isvalid = json::accept(infile);
+
+  if (isvalid) {
+
+    ifstream file(filePath);
+    try {
+      jin = json::parse(file);
+    } catch (const json::parse_error &e) {
+      std::cerr << "JSON Parse Error: " << e.what() << '\n'
+                << "Byte position: " << e.byte << '\n';
+      // Fallback: initialize as an empty array or object so the app doesn't
+      // crash
+      jin = json::array();
+    }
     if (jin.is_discarded()) {
       cerr << "Invalid JSON found!";
       return 1;
@@ -98,9 +166,7 @@ int main(int argN, char *args[]) {
     existingTasks.push_back(newTask);
 
     jin = existingTasks;
-    ofstream json_file("tasks.json");
-    json_file << jin.dump(4);
-    json_file.close();
+    updateJSON(jin, filePath);
 
     cout << "Successfully added task" << endl;
 
@@ -108,38 +174,41 @@ int main(int argN, char *args[]) {
     cout << ctime(&timestamp);
   } else if (option == "list" || option == "-l") {
 
-    ifstream file("tasks.json");
     vector<Task> jsonData = jin.get<vector<Task>>();
 
     cout << "[id]-----[Task Title]-----[Progress]-----[Created At]" << endl;
+
     if (argN == 3) {
       string index = args[2];
-      int newIndex = stoi(index);
-      if (newIndex > argN || newIndex < 0) {
-        cout << "Invalid id entered...\n";
-        return 1;
+
+      bool myfunc = listMode(index, jsonData);
+      // function
+      if (myfunc) {
+        return 0;
+      } else if (myfunc == false) {
+        int newIndex;
+        newIndex = stoi(index);
+
+        if (newIndex < 0) {
+          cout << "Invalid id entered...\n";
+          return 1;
+        } else if (newIndex >= 0) {
+          for (Task task : jsonData) {
+            if (task.id == newIndex) {
+              printTask(task);
+              return 0;
+            }
+          }
+        }
       }
-      istringstream parts(jsonData[newIndex].createdAt);
-      string a, b, c, d;
-      parts >> a >> b >> c >> d;
-      cout << "[" << jsonData[newIndex].id << "]  |  ["
-           << jsonData[newIndex].title << "]  |  ["
-           << jsonData[newIndex].progress << "]  |  [" << a << "-" << b << "-"
-           << c << "-" << d << "] " << endl;
+    } else {
+      for (Task task : jsonData) {
+        printTask(task);
+      }
+
       return 0;
     }
 
-    int i = 0;
-    for (Task task : jsonData) {
-      i++;
-      istringstream parts(task.createdAt);
-      string a, b, c, d;
-      parts >> a >> b >> c >> d;
-      cout << endl;
-      cout << "[" << task.id << "]  |  [" << task.title << "]  |  ["
-           << task.progress << "]  |  [" << a << "-" << b << "-" << c << "-"
-           << d << "] " << endl;
-    }
   } else if (option == "update" || option == "-u") {
     // get task id
     string index = args[2];
@@ -149,12 +218,12 @@ int main(int argN, char *args[]) {
     vector<Task> tasks = jin.get<vector<Task>>();
 
     Task updatedTask;
+    vector<Task> newTasks;
 
     for (Task task : tasks) {
       if (task.id == newIndex) {
         cout << "Task found" << endl;
-        cout << "[" << task.id << "]  |  [" << task.title << "]  |  ["
-             << task.progress << "]  |  [" << task.createdAt << "]" << endl;
+        printTask(task);
         cout << "Enter new title(Leave blank to skip): " << endl;
         string title;
         getline(cin, title);
@@ -170,15 +239,19 @@ int main(int argN, char *args[]) {
 
         string time = ctime(&timestamp);
 
-        updatedTask.title = (title.empty()) ? task.title : title;
+        updatedTask.title = title.empty() ? task.title : title;
         updatedTask.description =
             (description.empty()) ? task.description : description;
+        
 
-        if (progress.empty()) {
-          cout << "Default option selected" << endl;
-          progress = "1";
-        };
-        switch (stoi(progress)) {
+        int prog = 0;
+        try {
+          prog = stoi(progress);
+        } catch (const std::invalid_argument &e) {
+          cout<<"Adding progress...";
+        }
+
+        switch (prog) {
         case 1:
           updatedTask.progress = "to-do";
           break;
@@ -189,35 +262,28 @@ int main(int argN, char *args[]) {
           updatedTask.progress = "in-progress";
           break;
         default:
-          updatedTask.progress = "to-do";
-          cout << "Choice doesn't exist" << endl;
+          updatedTask.progress = task.progress;
+          cout << "Existing choice is selected.." << endl;
         }
 
         if (!title.empty() || !description.empty() || !progress.empty()) {
 
-          cout << "Updating changes...";
+          cout << "Updating changes..." << endl;
           updatedTask.updatedAt = time;
           updatedTask.createdAt = task.createdAt;
           updatedTask.id = task.id;
-          tasks.at(newIndex) = updatedTask;
+          cout << "Done!" << endl;
+          newTasks.push_back(updatedTask);
+          continue;
         }
-        break;
       } // end of main if
+      newTasks.push_back(task);
 
     } // end of for loop
 
-    jin = tasks;
-    ofstream json_file("tasks.json");
-    if (json_file.is_open()) {
-      json_file << jin.dump(4);
-      cout << "Successfully updated task!" << endl;
-      return 0;
-    } else {
-      cout << "Error occured with file" << endl;
-      return 1;
-    }
+    jin = newTasks;
+    updateJSON(jin, filePath);
 
-    json_file.close();
   } // End of options
   else if (option == "delete" || option == "-d") {
     string arg = args[2];
@@ -229,21 +295,64 @@ int main(int argN, char *args[]) {
       if (task.id != id) {
         newTasks.push_back(task);
       }
-      cout << "[" << task.id << "]  |  [" << task.title << "]  |  ["
-           << task.progress << "]" << endl;
+      printTask(task);
     }
     cout << "Are you sure(Y/n)" << endl;
     char choice;
     cin >> choice;
     if (choice == 'y' || choice == 'Y') {
       jin = newTasks;
-      ofstream json_file("tasks.json");
-      json_file << jin.dump(4);
+      updateJSON(jin, filePath);
       cout << "Task deleted successfully!";
-      json_file.close();
     } else {
       cout << "Aboritng.." << endl;
     }
+  } else if (option == "mark-done" || option == "-md") {
+    if (argN < 3) {
+      cout << "No ID was entered!" << endl;
+      return 1;
+    }
+    string arg = args[2];
+
+    int id = stoi(arg);
+
+    vector<Task> newTasks;
+    vector<Task> tasks = jin.get<vector<Task>>();
+
+    for (Task task : tasks) {
+      if (task.id == id) {
+        task.progress = "done";
+        printTask(task);
+      }
+      newTasks.push_back(task);
+    }
+    jin = newTasks;
+    updateJSON(jin, filePath);
+    cout << "Done!" << endl;
+
+  } else if (option == "mark-in-progress" || option == "-mip") {
+    if (argN < 3) {
+      cout << "No ID was entered!" << endl;
+      return 1;
+    }
+    string arg = args[2];
+    int id = stoi(arg);
+
+    vector<Task> newTasks;
+    vector<Task> tasks = jin.get<vector<Task>>();
+
+    for (Task task : tasks) {
+      if (task.id == id) {
+        task.progress = "in-progress";
+        printTask(task);
+      }
+      newTasks.push_back(task);
+    }
+    jin = newTasks;
+    updateJSON(jin, filePath);
+    cout << "Done!" << endl;
+  } else {
+    cout << "No Option exists!" << endl;
   }
 
   infile.close();

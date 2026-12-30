@@ -19,14 +19,14 @@ This is a simple terminal task manager that enables you to track your daily task
 ./main delete 1 #done
 
 # Marking a task as in progress or done
-./main mark-in-progress 1
-./main mark-done 1
+./main mark-in-progress 1 #done
+./main mark-done 1 #done
 
 # Listing all tasks
 ./main list #done
 
 # Listing tasks by status
-./main list done
-./main list todo
-./main list in-progress
+./main list done #done
+./main list todo #done
+./main list in-progress #done
 ```
